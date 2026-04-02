@@ -186,17 +186,12 @@ body{background:var(--bg);color:var(--text);font-family:'Noto Sans JP',sans-seri
     <div class="diff-list">
       <button class="diff-btn" data-diff="beginner" onclick="selectDiff('beginner')">
         <span class="dicon">🌱</span>
-        <div><div class="dtitle">初心者</div><div class="ddesc">ランダムに動きます。ルール確認に。</div></div>
+        <div><div class="dtitle">初心者</div><div class="ddesc">1手先を読んで領地を狙います。ルール習得に。</div></div>
         <span class="dcheck hidden">✓</span>
       </button>
       <button class="diff-btn" data-diff="advanced" onclick="selectDiff('advanced')">
         <span class="dicon">⚔️</span>
-        <div><div class="dtitle">上級者</div><div class="ddesc">1手先を読んで領地を最大化します。</div></div>
-        <span class="dcheck hidden">✓</span>
-      </button>
-      <button class="diff-btn" data-diff="pro" onclick="selectDiff('pro')">
-        <span class="dicon">🔥</span>
-        <div><div class="dtitle">プロフェッショナル</div><div class="ddesc">相手を封じながら領地を広げる強化AI。</div></div>
+        <div><div class="dtitle">上級者</div><div class="ddesc">3〜4手先を読み、攻守のバランスで戦います。思考3〜5秒。</div></div>
         <span class="dcheck hidden">✓</span>
       </button>
     </div>
@@ -519,8 +514,10 @@ function calcScoresDeadlock(areas,board){
 }
 
 // ═══════════════════════════════════════════
-//  AI エンジン
+//  AI エンジン v2
 // ═══════════════════════════════════════════
+
+// ── 共通ユーティリティ ──────────────────────
 function getAllMoves(board,walls,player){
   const moves=[];
   for(let r=0;r<N;r++) for(let c=0;c<N;c++){
@@ -545,78 +542,259 @@ function applyMove(board,walls,move){
   return {nb,nw};
 }
 
-function evaluate(board,walls,player){
+// ── 初心者AI ────────────────────────────────
+// 1手先の確定領地スコアのみ。25%でランダムミス。
+function evaluateBeginner(board,walls,player){
   const opp=player===P1?P2:P1;
   const areas=analyzeAreas(board,walls);
   const {areas:resolved}=resolveLockedAreas(areas,board,walls);
-  let myScore=0,oppScore=0,myMob=0,oppMob=0;
+  let my=0,op=0;
   for(const {cells,owner} of resolved){
-    if(owner===player)myScore+=cells.length; else if(owner===opp)oppScore+=cells.length;
+    if(owner===player)my+=cells.length; else if(owner===opp)op+=cells.length;
   }
+  // 機動力も少しだけ考慮
+  let myMob=0,opMob=0;
   for(let r=0;r<N;r++) for(let c=0;c<N;c++){
-    if(board[r][c]===player)myMob+=getReachable(board,walls,r,c).length;
-    if(board[r][c]===opp)  oppMob+=getReachable(board,walls,r,c).length;
+    if(board[r][c]===player) myMob+=getReachable(board,walls,r,c).length;
+    if(board[r][c]===opp)    opMob+=getReachable(board,walls,r,c).length;
   }
-  return (myScore-oppScore)*10+(myMob-oppMob)*0.5;
+  return (my-op)*10+(myMob-opMob)*0.3;
 }
 
-function evaluatePro(board,walls,player,move){
+// ── 上級者AI ────────────────────────────────
+
+// BFS で各マスへの最短歩数を返す（壁を考慮）
+function bfsDistances(board,walls,player){
+  const dist=Array.from({length:N},()=>Array(N).fill(Infinity));
+  const queue=[];
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+    if(board[r][c]===player){dist[r][c]=0;queue.push([r,c,0]);}
+  }
+  let qi=0;
+  while(qi<queue.length){
+    const [r,c,d]=queue[qi++];
+    for(const [dr,dc] of DIRS){
+      const nr=r+dr,nc=c+dc;
+      if(nr<0||nr>=N||nc<0||nc>=N) continue;
+      // 壁チェック
+      let blocked=false;
+      if(dr===1 &&walls[r][c].bottom)  blocked=true;
+      if(dr===-1&&walls[nr][nc].bottom)blocked=true;
+      if(dc===1 &&walls[r][c].right)   blocked=true;
+      if(dc===-1&&walls[nr][nc].right) blocked=true;
+      if(!blocked&&dist[nr][nc]===Infinity){
+        dist[nr][nc]=d+1; queue.push([nr,nc,d+1]);
+      }
+    }
+  }
+  return dist;
+}
+
+// 5軸の評価関数（上級者用）
+function evaluateAdvanced(board,walls,player){
   const opp=player===P1?P2:P1;
-  const {nb,nw}=applyMove(board,walls,move);
-  const areas=analyzeAreas(nb,nw);
-  const {areas:resolved}=resolveLockedAreas(areas,nb,nw);
-  let myScore=0,oppScore=0,myMob=0,oppMob=0,myMax=0,oppMax=0;
+
+  // ① 確定領地スコア
+  const areas=analyzeAreas(board,walls);
+  const {areas:resolved}=resolveLockedAreas(areas,board,walls);
+  let myScore=0,oppScore=0,myMax=0,oppMax=0;
   for(const {cells,owner,size} of resolved){
-    if(owner===player){myScore+=size;myMax=Math.max(myMax,size);}
-    else if(owner===opp){oppScore+=size;oppMax=Math.max(oppMax,size);}
+    if(owner===player){myScore+=size;if(size>myMax)myMax=size;}
+    else if(owner===opp){oppScore+=size;if(size>oppMax)oppMax=size;}
   }
+
+  // ② コマの機動力（守り評価）
+  let myMob=0,oppMob=0,myIsolated=0,oppIsolated=0;
   for(let r=0;r<N;r++) for(let c=0;c<N;c++){
-    if(nb[r][c]===player)myMob+=getReachable(nb,nw,r,c).length;
-    if(nb[r][c]===opp)  oppMob+=getReachable(nb,nw,r,c).length;
+    if(board[r][c]===player){
+      const m=getReachable(board,walls,r,c).length;
+      myMob+=m; if(m===0)myIsolated++;
+    }
+    if(board[r][c]===opp){
+      const m=getReachable(board,walls,r,c).length;
+      oppMob+=m; if(m===0)oppIsolated++;
+    }
   }
-  let wallBonus=0;
-  if(move.wallOpt){
-    const {wr,wc,wtype}=move.wallOpt;
-    const adj=wtype==="right"?[[wr,wc],[wr,wc+1]]:[[wr,wc],[wr+1,wc]];
-    for(const [ar,ac] of adj)
-      for(const {cells,owner} of resolved)
-        if(owner===opp&&cells.some(([r,c])=>r===ar&&c===ac)) wallBonus+=3;
+
+  // ③ 影響力スコア（BFS最短距離による潜在的領地）
+  const myDist=bfsDistances(board,walls,player);
+  const opDist=bfsDistances(board,walls,opp);
+  let myInfluence=0,oppInfluence=0;
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+    const md=myDist[r][c], od=opDist[r][c];
+    if(md===Infinity&&od===Infinity) continue;
+    if(md<od) myInfluence++;
+    else if(od<md) oppInfluence++;
+    // 同距離は中立
   }
-  return (myScore-oppScore)*12+(myMob-oppMob)*1.5+wallBonus+myMax*0.5-oppMax*0.5;
+
+  // ④ エリア分断・制圧評価
+  // 相手コマが孤立しているエリアの縮小 → 大ボーナス
+  let suppressBonus=0;
+  for(const {cells,owner} of resolved){
+    if(owner===opp) suppressBonus-=cells.length*0.5; // 相手確定は既にscoreに反映
+  }
+  // 未確定エリアで自分が多数派なら潜在加点
+  for(const {cells,owner} of resolved){
+    if(owner!==null) continue;
+    let mc=0,oc=0;
+    for(const [r,c] of cells){
+      if(board[r][c]===player)mc++; else if(board[r][c]===opp)oc++;
+    }
+    if(mc>oc) myScore+=cells.length*0.3;
+    else if(oc>mc) oppScore+=cells.length*0.3;
+  }
+
+  // ⑤ 孤立ペナルティ（1コマでも封鎖されたら致命的）
+  const isolatePenalty=(myIsolated-oppIsolated)*15;
+
+  return (myScore-oppScore)*20
+        +(myInfluence-oppInfluence)*3
+        +(myMob-oppMob)*2
+        +(myMax-oppMax)*1
+        -isolatePenalty;
 }
 
+// アルファベータ法（上級者用）
+// moves を事前評価でソートして枝刈り効率を上げる
+let _aiDeadline=0;
+
+function orderMoves(moves,board,walls,player){
+  const scored=moves.map(m=>{
+    const {nb,nw}=applyMove(board,walls,m);
+    return {m, s:evaluateAdvanced(nb,nw,player)};
+  });
+  scored.sort((a,b)=>b.s-a.s);
+  return scored.map(x=>x.m);
+}
+
+function alphaBeta(board,walls,player,depth,alpha,beta,isMax,rootPlayer){
+  // 時間切れチェック
+  if(Date.now()>_aiDeadline) return {score:evaluateAdvanced(board,walls,rootPlayer),move:null};
+
+  const opp=player===P1?P2:P1;
+  if(depth===0) return {score:evaluateAdvanced(board,walls,rootPlayer),move:null};
+
+  const moves=getAllMoves(board,walls,player);
+  if(moves.length===0) return {score:evaluateAdvanced(board,walls,rootPlayer),move:null};
+
+  // 手の絞り込み：深さに応じて上位N手に限定
+  const beamWidth=depth>=3?12:depth===2?16:moves.length;
+  const ordered=orderMoves(moves,board,walls,player).slice(0,beamWidth);
+
+  let bestMove=null;
+  if(isMax){
+    let v=-Infinity;
+    for(const move of ordered){
+      if(Date.now()>_aiDeadline) break;
+      const {nb,nw}=applyMove(board,walls,move);
+      const {score}=alphaBeta(nb,nw,opp,depth-1,alpha,beta,false,rootPlayer);
+      if(score>v){v=score;bestMove=move;}
+      alpha=Math.max(alpha,v);
+      if(alpha>=beta) break;
+    }
+    return {score:v,move:bestMove};
+  } else {
+    let v=Infinity;
+    for(const move of ordered){
+      if(Date.now()>_aiDeadline) break;
+      const {nb,nw}=applyMove(board,walls,move);
+      const {score}=alphaBeta(nb,nw,opp,depth-1,alpha,beta,true,rootPlayer);
+      if(score<v){v=score;bestMove=move;}
+      beta=Math.min(beta,v);
+      if(alpha>=beta) break;
+    }
+    return {score:v,move:bestMove};
+  }
+}
+
+// 反復深化（時間内で深さを増やす）
+function iterativeDeepening(board,walls,player,timeLimitMs){
+  _aiDeadline=Date.now()+timeLimitMs;
+  let bestMove=null;
+  // 深さ1→2→3→4 と反復。時間切れで打ち切り
+  for(let depth=1;depth<=4;depth++){
+    if(Date.now()>_aiDeadline) break;
+    const {move}=alphaBeta(board,walls,player,depth,-Infinity,Infinity,true,player);
+    if(move) bestMove=move;
+  }
+  return bestMove;
+}
+
+// ── 初期配置AI ──────────────────────────────
 function aiSetupMove(board,player,diff){
   const opp=player===P1?P2:P1;
   const empty=[];
   for(let r=0;r<N;r++) for(let c=0;c<N;c++) if(board[r][c]===null) empty.push({r,c});
   if(!empty.length) return null;
-  if(diff==="beginner") return empty[Math.floor(Math.random()*empty.length)];
+
+  if(diff==="beginner"){
+    // 初心者：盤面を4象限に分けて自コマが異なる象限に入るよう誘導
+    // 完全ランダムより少し賢い程度
+    let best=null,bestScore=-Infinity;
+    for(const {r,c} of empty){
+      let score=0;
+      // 中央から適度に広がる（遠すぎず近すぎず）
+      const cd=Math.abs(r-3)+Math.abs(c-3);
+      score+=cd<2?-2:cd>4?-1:2;
+      // 既存の自コマとの距離（近すぎると手薄エリアが生まれる）
+      for(let rr=0;rr<N;rr++) for(let cc=0;cc<N;cc++)
+        if(board[rr][cc]===player) score+=Math.min(Math.abs(r-rr)+Math.abs(c-cc),4)*0.5;
+      // 少しランダムノイズ
+      score+=Math.random()*1.5;
+      if(score>bestScore){bestScore=score;best={r,c};}
+    }
+    return best;
+  }
+
+  // 上級者：影響力ベースの配置評価
+  // 仮配置して影響力を計算 → 最も広いエリアをカバーできる位置を選ぶ
   let best=null,bestScore=-Infinity;
   for(const {r,c} of empty){
-    const cd=Math.abs(r-3)+Math.abs(c-3);
-    let od=0,md=0;
+    const nb=cloneB(board); nb[r][c]=player;
+    const initW=initWalls();
+    const myDist=bfsDistances(nb,initW,player);
+    const opDist=bfsDistances(nb,initW,opp);
+
+    // 影響力（自コマが近いマス数）
+    let influence=0;
     for(let rr=0;rr<N;rr++) for(let cc=0;cc<N;cc++){
-      if(board[rr][cc]===opp)    od+=Math.abs(r-rr)+Math.abs(c-cc);
-      if(board[rr][cc]===player) md+=Math.abs(r-rr)+Math.abs(c-cc);
+      const md=myDist[rr][cc],od=opDist[rr][cc];
+      if(md<od) influence++;
     }
-    const score=-cd*2+od*(diff==="pro"?1.5:1)+md*0.5;
+
+    // 自コマ同士の距離バランス（適度に分散）
+    let spreadBonus=0;
+    for(let rr=0;rr<N;rr++) for(let cc=0;cc<N;cc++)
+      if(board[rr][cc]===player)
+        spreadBonus+=Math.min(Math.abs(r-rr)+Math.abs(c-cc),5);
+
+    const score=influence*2+spreadBonus*0.8;
     if(score>bestScore){bestScore=score;best={r,c};}
   }
   return best;
 }
 
+// ── メインのAI手決定 ────────────────────────
 function getAIMove(board,walls,player,diff){
   const moves=getAllMoves(board,walls,player);
   if(!moves.length) return null;
-  if(diff==="beginner") return moves[Math.floor(Math.random()*moves.length)];
-  let best=null,bestScore=-Infinity;
-  for(const move of moves){
-    const score=diff==="advanced"
-      ? evaluate(applyMove(board,walls,move).nb, applyMove(board,walls,move).nw, player)
-      : evaluatePro(board,walls,player,move);
-    if(score>bestScore){bestScore=score;best=move;}
+
+  if(diff==="beginner"){
+    // 25%でランダムミス
+    if(Math.random()<0.25) return moves[Math.floor(Math.random()*moves.length)];
+    // 残りは1手先評価
+    let best=null,bestScore=-Infinity;
+    for(const move of moves){
+      const {nb,nw}=applyMove(board,walls,move);
+      const score=evaluateBeginner(nb,nw,player);
+      if(score>bestScore){bestScore=score;best=move;}
+    }
+    return best;
   }
-  return best;
+
+  // 上級者：反復深化アルファベータ（3.5秒）
+  return iterativeDeepening(board,walls,player,3500);
 }
 
 // ═══════════════════════════════════════════
@@ -1062,7 +1240,7 @@ function triggerAI(){
   // 通常ターン
   if(phase==="selectPiece"&&curPlayer===aiPlayer){
     aiThinking=true; updateUI();
-    const delay=gameDiff==="beginner"?600:gameDiff==="advanced"?900:1200;
+    const delay=gameDiff==="beginner"?600:900;
     aiTimer=setTimeout(()=>{
       const move=getAIMove(board,walls,aiPlayer,gameDiff);
       if(!move){aiThinking=false;updateUI();return;}
@@ -1141,7 +1319,7 @@ function startGame(){
   document.getElementById('mode-screen').classList.remove('active');
   document.getElementById('game-screen').classList.add('active');
   const isAI=gameMode==="pvc";
-  const diffLabel=gameDiff==="beginner"?"🌱 初心者":gameDiff==="advanced"?"⚔️ 上級者":"🔥 プロ";
+  const diffLabel=gameDiff==="beginner"?"🌱 初心者":"⚔️ 上級者";
   document.getElementById('game-subtitle').textContent=
     isAI?`AI対戦 — ${diffLabel} | あなた: ${playerSide==="P1"?"🔴 P1":"🔵 P2"}`:"対人戦";
   updateUI(); triggerAI();
