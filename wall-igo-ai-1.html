@@ -1,0 +1,1167 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>壁囲碁 — AI対戦</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:#090e1c; --surface:#101828; --board:#131e30; --cell:#192538;
+  --border:#1e2e45; --p1:#ff3d54; --p1glow:#ff7080; --p2:#2ec4f0; --p2glow:#70d8f8;
+  --wall:#f5c518; --wallglow:#ffe066; --text:#d8e4f0; --muted:#3d5570; --accent:#f5c518;
+  --p1area:rgba(255,61,84,0.9); --p2area:rgba(46,196,240,0.9);
+  --cs:62px; --wt:7px; --pr:18px;
+  --valid-fill:rgba(245,197,24,0.20); --valid-stroke:#f5c518;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+body{background:var(--bg);color:var(--text);font-family:'Noto Sans JP',sans-serif;font-weight:300;overflow-x:hidden;min-height:100vh;}
+
+/* ── スクリーン切り替え ── */
+.screen{display:none;flex-direction:column;align-items:center;min-height:100vh;}
+.screen.active{display:flex;}
+
+/* ── モード選択 ── */
+#mode-screen{justify-content:center;padding:32px 16px;gap:0;}
+.logo-eyebrow{font-size:10px;letter-spacing:5px;color:var(--accent);margin-bottom:8px;}
+.logo-title{font-size:28px;font-weight:900;letter-spacing:4px;margin-bottom:40px;
+  background:linear-gradient(90deg,var(--p1),var(--accent),var(--p2));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;}
+.section-label{font-size:11px;letter-spacing:3px;color:var(--muted);margin-bottom:12px;text-align:center;}
+.mode-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;max-width:440px;margin-bottom:32px;}
+.mode-btn{background:transparent;border:2px solid var(--border);border-radius:12px;
+  padding:18px 12px;cursor:pointer;color:var(--text);text-align:center;transition:all .2s;}
+.mode-btn.selected{background:var(--surface);border-color:var(--accent);box-shadow:0 0 16px rgba(245,197,24,.2);}
+.mode-btn .icon{font-size:28px;margin-bottom:6px;}
+.mode-btn .label{font-size:14px;font-weight:700;}
+.mode-btn .desc{font-size:11px;color:var(--muted);margin-top:2px;}
+.diff-list{display:flex;flex-direction:column;gap:8px;width:100%;max-width:440px;margin-bottom:24px;}
+.diff-btn{display:flex;align-items:center;gap:14px;background:transparent;
+  border:2px solid var(--border);border-radius:10px;padding:14px 18px;cursor:pointer;
+  color:var(--text);text-align:left;transition:all .2s;}
+.diff-btn.selected{background:var(--surface);border-color:var(--accent);box-shadow:0 0 14px rgba(245,197,24,.2);}
+.diff-btn .dicon{font-size:24px;}
+.diff-btn .dtitle{font-size:14px;font-weight:700;margin-bottom:2px;}
+.diff-btn .ddesc{font-size:11px;color:var(--muted);}
+.diff-btn .dcheck{margin-left:auto;color:var(--accent);font-size:18px;}
+.side-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;max-width:440px;margin-bottom:24px;}
+.side-btn{background:transparent;border:2px solid var(--border);border-radius:10px;
+  padding:12px;cursor:pointer;color:var(--muted);font-weight:700;font-size:13px;transition:all .2s;}
+.side-btn.p1.selected{border-color:var(--p1);color:var(--p1);background:var(--surface);box-shadow:0 0 12px rgba(255,61,84,.27);}
+.side-btn.p2.selected{border-color:var(--p2);color:var(--p2);background:var(--surface);box-shadow:0 0 12px rgba(46,196,240,.27);}
+.start-btn{background:var(--accent);color:#000;border:none;border-radius:10px;
+  padding:14px 48px;font-weight:700;font-size:15px;cursor:pointer;letter-spacing:1px;
+  transition:all .2s;box-shadow:0 0 24px rgba(245,197,24,.44);}
+.start-btn:disabled{background:#1a2840;color:var(--muted);box-shadow:none;cursor:not-allowed;}
+
+/* ── ゲーム画面 ── */
+#game-screen{padding-bottom:48px;}
+.game-header{width:100%;background:var(--surface);border-bottom:1px solid var(--border);
+  text-align:center;padding:14px 0 10px;margin-bottom:16px;position:relative;}
+.game-header .eyebrow{font-size:10px;letter-spacing:5px;color:var(--accent);margin-bottom:2px;}
+.game-header .title{font-size:22px;font-weight:900;letter-spacing:4px;
+  background:linear-gradient(90deg,var(--p1),var(--accent),var(--p2));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;}
+.game-header .subtitle{font-size:11px;color:var(--muted);margin-top:4px;}
+.back-btn{position:absolute;top:50%;right:16px;transform:translateY(-50%);
+  background:transparent;border:1px solid var(--border);color:var(--muted);
+  border-radius:6px;padding:5px 10px;font-size:11px;cursor:pointer;font-family:inherit;}
+
+.score-row{display:flex;gap:16px;margin-bottom:12px;align-items:center;}
+.score-card{background:var(--surface);border:2px solid var(--border);border-radius:12px;
+  padding:9px 20px;text-align:center;min-width:105px;transition:all .2s;}
+.score-card.active{box-shadow:0 0 14px rgba(255,61,84,.27);}
+.score-card.active.p2{box-shadow:0 0 14px rgba(46,196,240,.27);}
+.score-card .plabel{font-size:11px;font-weight:700;letter-spacing:1px;margin-bottom:2px;}
+.score-card .pscore{font-size:24px;font-weight:900;color:var(--muted);}
+.score-card.active .pscore{color:inherit;}
+.score-card .punit{font-size:10px;color:var(--muted);}
+
+.msg-box{background:var(--surface);border:1px solid var(--border);border-radius:8px;
+  padding:8px 20px;margin-bottom:12px;font-size:13px;text-align:center;
+  max-width:460px;min-height:34px;display:flex;align-items:center;justify-content:center;
+  transition:border-color .3s;}
+.msg-box.thinking{border-color:rgba(245,197,24,.4);}
+
+.board-wrap{background:var(--board);border-radius:14px;border:2px solid var(--border);
+  padding:12px;box-shadow:0 8px 48px rgba(0,0,0,.6);transition:all .3s;}
+.board-wrap.thinking{opacity:.85;}
+.board-wrap.review{border-color:rgba(245,197,24,.4);}
+
+#board-svg{display:block;overflow:visible;cursor:default;}
+
+.wall-hint{margin-top:10px;background:var(--surface);border:1px solid rgba(245,197,24,.33);
+  border-radius:8px;padding:8px 18px;font-size:12px;color:var(--accent);text-align:center;}
+
+.action-row{display:flex;gap:10px;margin-top:12px;}
+.undo-btn{background:transparent;border:1px solid rgba(245,197,24,.33);color:var(--accent);
+  border-radius:8px;padding:8px 20px;cursor:pointer;font-size:13px;transition:all .2s;font-family:inherit;}
+.undo-btn:disabled{border-color:var(--border);color:var(--muted);opacity:.4;cursor:not-allowed;}
+
+.legend{display:flex;gap:14px;margin-top:14px;font-size:11px;color:var(--muted);flex-wrap:wrap;justify-content:center;}
+.legend-item{display:flex;align-items:center;gap:4px;}
+.legend-dot{width:12px;height:12px;border-radius:2px;}
+
+.reset-btn{margin-top:14px;background:transparent;border:1px solid var(--border);
+  color:var(--muted);border-radius:8px;padding:8px 24px;cursor:pointer;
+  font-size:13px;letter-spacing:1px;transition:all .2s;font-family:inherit;}
+.reset-btn:hover{border-color:var(--accent);color:var(--accent);}
+
+/* ── バナー ── */
+.fixed-banner{position:fixed;top:0;left:0;right:0;z-index:200;
+  border-bottom:1px solid var(--border);padding:10px 16px;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+.banner-info{display:flex;align-items:center;gap:14px;}
+.banner-name{font-size:13px;font-weight:700;}
+.banner-score{font-size:11px;color:var(--muted);}
+.banner-btns{display:flex;gap:8px;}
+.banner-btn{border-radius:8px;padding:7px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;}
+
+/* 感想戦バナー */
+.review-banner{background:linear-gradient(135deg,rgba(13,26,44,.93),rgba(10,21,32,.93));
+  border-bottom-color:rgba(245,197,24,.27);}
+.review-nav{display:flex;align-items:center;gap:6px;}
+.nav-btn{background:transparent;border:1px solid var(--border);color:var(--muted);
+  border-radius:7px;width:34px;height:34px;font-size:14px;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;transition:all .15s;font-family:inherit;}
+.nav-btn:not(:disabled):hover{border-color:var(--accent);color:var(--accent);}
+.nav-btn:disabled{opacity:.4;cursor:not-allowed;}
+.review-info{flex:1;text-align:center;font-size:12px;min-width:0;}
+.review-info .rlabel{color:var(--accent);font-weight:700;font-size:11px;margin-bottom:1px;}
+.review-info .rturn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.review-meta{display:flex;align-items:center;gap:8px;}
+.review-count{font-size:11px;color:var(--muted);white-space:nowrap;}
+.slider-row{width:100%;max-width:434px;padding:0 4px;margin-bottom:10px;}
+.slider-row input{width:100%;accent-color:var(--accent);cursor:pointer;}
+
+/* ── モーダル ── */
+.modal-overlay{position:fixed;inset:0;background:rgba(5,10,20,.82);
+  display:flex;align-items:center;justify-content:center;z-index:300;}
+.modal{background:var(--surface);border:1px solid var(--border);border-radius:20px;
+  padding:36px 44px;text-align:center;box-shadow:0 24px 72px rgba(0,0,0,.8);max-width:360px;width:90%;}
+.modal .big-icon{font-size:42px;margin-bottom:8px;}
+.modal .modal-title{font-size:20px;font-weight:900;color:var(--accent);margin-bottom:16px;}
+.score-bar-wrap{margin-bottom:18px;}
+.score-bar-labels{display:flex;justify-content:space-between;margin-bottom:4px;font-weight:700;}
+.score-bar{display:flex;height:20px;border-radius:10px;overflow:hidden;background:var(--board);}
+.score-bar-p1{background:var(--p1);transition:width .6s;}
+.score-bar-p2{background:var(--p2);transition:width .6s;}
+.score-nums{display:flex;justify-content:space-between;margin-top:4px;font-size:22px;font-weight:900;}
+.score-vs{font-size:13px;color:var(--text);align-self:center;}
+.modal-winner{font-size:18px;font-weight:700;color:var(--text);margin-bottom:6px;}
+.modal-sub{font-size:11px;color:var(--muted);margin-bottom:16px;}
+.modal-btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;}
+.modal-btn{border-radius:10px;padding:10px 16px;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;}
+.modal-back{margin-top:12px;background:transparent;border:1px solid var(--border);
+  color:var(--muted);border-radius:8px;padding:8px 20px;font-size:12px;cursor:pointer;
+  width:100%;font-family:inherit;}
+
+/* hidden */
+.hidden{display:none!important;}
+</style>
+</head>
+<body>
+
+<!-- ══ モード選択 ══ -->
+<div id="mode-screen" class="screen active">
+  <p class="logo-eyebrow">THE DEVIL'S PLAN</p>
+  <h1 class="logo-title">壁 囲 碁</h1>
+
+  <p class="section-label">GAME MODE</p>
+  <div class="mode-grid">
+    <button class="mode-btn" data-mode="pvp" onclick="selectMode('pvp')">
+      <div class="icon">👥</div>
+      <div class="label">対人戦</div>
+      <div class="desc">2人でプレイ</div>
+    </button>
+    <button class="mode-btn" data-mode="pvc" onclick="selectMode('pvc')">
+      <div class="icon">🤖</div>
+      <div class="label">AI対戦</div>
+      <div class="desc">AIと対戦</div>
+    </button>
+  </div>
+
+  <div id="ai-options" class="hidden" style="width:100%;max-width:440px;">
+    <p class="section-label">AI DIFFICULTY</p>
+    <div class="diff-list">
+      <button class="diff-btn" data-diff="beginner" onclick="selectDiff('beginner')">
+        <span class="dicon">🌱</span>
+        <div><div class="dtitle">初心者</div><div class="ddesc">ランダムに動きます。ルール確認に。</div></div>
+        <span class="dcheck hidden">✓</span>
+      </button>
+      <button class="diff-btn" data-diff="advanced" onclick="selectDiff('advanced')">
+        <span class="dicon">⚔️</span>
+        <div><div class="dtitle">上級者</div><div class="ddesc">1手先を読んで領地を最大化します。</div></div>
+        <span class="dcheck hidden">✓</span>
+      </button>
+      <button class="diff-btn" data-diff="pro" onclick="selectDiff('pro')">
+        <span class="dicon">🔥</span>
+        <div><div class="dtitle">プロフェッショナル</div><div class="ddesc">相手を封じながら領地を広げる強化AI。</div></div>
+        <span class="dcheck hidden">✓</span>
+      </button>
+    </div>
+
+    <div id="side-section" class="hidden">
+      <p class="section-label">あなたの色</p>
+      <div class="side-grid">
+        <button class="side-btn p1 selected" onclick="selectSide('P1')">🔴 先手 (P1)</button>
+        <button class="side-btn p2" onclick="selectSide('P2')">🔵 後手 (P2)</button>
+      </div>
+    </div>
+  </div>
+
+  <button class="start-btn" id="start-btn" disabled onclick="startGame()">ゲームを始める →</button>
+</div>
+
+<!-- ══ ゲーム画面 ══ -->
+<div id="game-screen" class="screen">
+  <!-- 感想戦バナー -->
+  <div id="review-banner" class="fixed-banner review-banner hidden">
+    <div class="review-nav">
+      <button class="nav-btn" id="nav-first" onclick="reviewGo(0)">⏮</button>
+      <button class="nav-btn" id="nav-prev"  onclick="reviewGo(-1)">◀</button>
+      <button class="nav-btn" id="nav-next"  onclick="reviewGo(1)">▶</button>
+      <button class="nav-btn" id="nav-last"  onclick="reviewGo(999)">⏭</button>
+    </div>
+    <div class="review-info">
+      <div class="rlabel">感想戦モード</div>
+      <div class="rturn" id="review-turn-label"></div>
+    </div>
+    <div class="review-meta">
+      <span class="review-count" id="review-count"></span>
+      <button class="banner-btn" style="background:transparent;border:1px solid var(--accent);color:var(--accent);" onclick="stopReview()">📊 結果へ</button>
+    </div>
+  </div>
+
+  <!-- 盤面確認バナー -->
+  <div id="result-banner" class="fixed-banner hidden" style="background:linear-gradient(135deg,rgba(16,24,40,.93),rgba(13,26,44,.93));">
+    <div class="banner-info">
+      <span id="banner-icon" style="font-size:20px;"></span>
+      <div>
+        <div class="banner-name" id="banner-winner"></div>
+        <div class="banner-score" id="banner-score"></div>
+      </div>
+    </div>
+    <div class="banner-btns">
+      <button class="banner-btn" style="background:transparent;border:1px solid var(--p2);color:var(--p2);" onclick="startReview()">🔁 感想戦</button>
+      <button class="banner-btn" style="background:transparent;border:1px solid var(--accent);color:var(--accent);" onclick="showModal()">📊 リザルト</button>
+      <button class="banner-btn" style="background:var(--accent);color:#000;border:none;" onclick="resetGame()">🔄 新しいゲーム</button>
+    </div>
+  </div>
+
+  <div class="game-header">
+    <div class="eyebrow">THE DEVIL'S PLAN</div>
+    <div class="title">壁 囲 碁</div>
+    <div class="subtitle" id="game-subtitle"></div>
+    <button class="back-btn" onclick="backToMenu()">← メニュー</button>
+  </div>
+
+  <div class="score-row">
+    <div class="score-card" id="score-p1">
+      <div class="plabel" style="color:var(--p1);" id="score-p1-label">🔴 P1</div>
+      <div class="pscore" id="score-p1-val">0</div>
+      <div class="punit">マス</div>
+    </div>
+    <div class="score-card" id="score-p2">
+      <div class="plabel" style="color:var(--p2);" id="score-p2-label">🔵 P2</div>
+      <div class="pscore" id="score-p2-val">0</div>
+      <div class="punit">マス</div>
+    </div>
+  </div>
+
+  <div class="msg-box" id="msg-box">準備中…</div>
+
+  <div class="slider-row hidden" id="slider-row">
+    <input type="range" id="review-slider" min="0" max="0" value="0" oninput="reviewSlide(this.value)">
+  </div>
+
+  <div class="board-wrap" id="board-wrap">
+    <svg id="board-svg" width="434" height="434" viewBox="0 0 434 434"></svg>
+  </div>
+
+  <div class="wall-hint hidden" id="wall-hint">🧱 半透明の黄色をクリックして壁を設置してください</div>
+
+  <div class="action-row">
+    <button class="undo-btn" id="undo-btn" disabled onclick="handleUndo()">↩ ターンをやり直す</button>
+  </div>
+
+  <div class="legend">
+    <div class="legend-item"><div class="legend-dot" style="background:var(--p1);"></div><span>P1のコマ</span></div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--p2);"></div><span>P2のコマ</span></div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--wall);"></div><span>壁</span></div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--p1area);border:1px solid var(--p1);"></div><span>P1の領地</span></div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--p2area);border:1px solid var(--p2);"></div><span>P2の領地</span></div>
+  </div>
+  <button class="reset-btn" onclick="resetGame()">🔄 新しいゲーム</button>
+</div>
+
+<!-- ══ リザルトモーダル ══ -->
+<div class="modal-overlay hidden" id="modal-overlay">
+  <div class="modal">
+    <div class="big-icon" id="modal-icon"></div>
+    <div class="modal-title">ゲーム終了！</div>
+    <div class="score-bar-wrap">
+      <div class="score-bar-labels">
+        <span style="color:var(--p1);" id="modal-p1-label">P1</span>
+        <span style="color:var(--p2);" id="modal-p2-label">P2</span>
+      </div>
+      <div class="score-bar">
+        <div class="score-bar-p1" id="modal-bar-p1"></div>
+        <div class="score-bar-p2" id="modal-bar-p2"></div>
+      </div>
+      <div class="score-nums">
+        <span style="color:var(--p1);" id="modal-score-p1"></span>
+        <span class="score-vs">マス</span>
+        <span style="color:var(--p2);" id="modal-score-p2"></span>
+      </div>
+    </div>
+    <div class="modal-winner" id="modal-winner"></div>
+    <div class="modal-sub" id="modal-sub"></div>
+    <div class="modal-btns">
+      <button class="modal-btn" style="background:transparent;border:1px solid var(--p2);color:var(--p2);" onclick="startReview();hideModal()">🔁 感想戦</button>
+      <button class="modal-btn" style="background:transparent;border:1px solid var(--border);color:var(--muted);" onclick="hideModal()">🔍 盤面</button>
+      <button class="modal-btn" style="background:var(--accent);color:#000;border:none;" onclick="resetGame()">🔄 もう一度</button>
+    </div>
+    <button class="modal-back" onclick="backToMenu()">← メニューに戻る</button>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════
+//  定数
+// ═══════════════════════════════════════════
+const N=7, CS=62, WT=7, PR=18;
+const P1="P1", P2="P2";
+const DIRS=[[-1,0],[1,0],[0,-1],[0,1]];
+const INIT_PIECES=[{r:1,c:1,p:P1},{r:5,c:5,p:P1},{r:1,c:5,p:P2},{r:5,c:1,p:P2}];
+const SETUP_ORDER=[P1,P2,P2,P1];
+const COL={p1:"#ff3d54",p1glow:"#ff7080",p2:"#2ec4f0",p2glow:"#70d8f8",
+  wall:"#f5c518",wallGlow:"#ffe066",cell:"#192538",border:"#1e2e45",accent:"#f5c518",
+  p1area:"rgba(255,61,84,0.9)",p2area:"rgba(46,196,240,0.9)",
+  validFill:"rgba(245,197,24,0.20)",validStroke:"#f5c518"};
+
+// ═══════════════════════════════════════════
+//  ゲーム設定
+// ═══════════════════════════════════════════
+let gameMode="pvp", gameDiff="advanced", playerSide="P1";
+let aiPlayer=null;
+
+function selectMode(m){
+  gameMode=m;
+  document.querySelectorAll('.mode-btn').forEach(b=>b.classList.remove('selected'));
+  document.querySelector(`.mode-btn[data-mode="${m}"]`).classList.add('selected');
+  document.getElementById('ai-options').classList.toggle('hidden',m!=='pvc');
+  updateStartBtn();
+}
+function selectDiff(d){
+  gameDiff=d;
+  document.querySelectorAll('.diff-btn').forEach(b=>{
+    b.classList.remove('selected');
+    b.querySelector('.dcheck').classList.add('hidden');
+  });
+  const btn=document.querySelector(`.diff-btn[data-diff="${d}"]`);
+  btn.classList.add('selected');
+  btn.querySelector('.dcheck').classList.remove('hidden');
+  document.getElementById('side-section').classList.remove('hidden');
+  updateStartBtn();
+}
+function selectSide(s){
+  playerSide=s;
+  document.querySelectorAll('.side-btn').forEach(b=>b.classList.remove('selected'));
+  document.querySelector(`.side-btn.${s.toLowerCase()}`).classList.add('selected');
+}
+function updateStartBtn(){
+  const ok=gameMode==='pvp'||(gameMode==='pvc'&&gameDiff);
+  document.getElementById('start-btn').disabled=!ok;
+}
+
+// ═══════════════════════════════════════════
+//  ゲームロジック
+// ═══════════════════════════════════════════
+function initBoard(){
+  const b=Array.from({length:N},()=>Array(N).fill(null));
+  INIT_PIECES.forEach(({r,c,p})=>{b[r][c]=p;});
+  return b;
+}
+function initWalls(){
+  return Array.from({length:N},()=>Array.from({length:N},()=>({right:false,bottom:false})));
+}
+function cloneB(b){return b.map(r=>[...r]);}
+function cloneW(w){return w.map(r=>r.map(c=>({...c})));}
+
+function canStep(board,walls,r,c,dr,dc,er,ec){
+  const nr=r+dr,nc=c+dc;
+  if(nr<0||nr>=N||nc<0||nc>=N) return false;
+  const dest=(nr===er&&nc===ec)?null:board[nr][nc];
+  if(dest!==null) return false;
+  if(dr===1 &&walls[r][c].bottom)   return false;
+  if(dr===-1&&walls[nr][nc].bottom) return false;
+  if(dc===1 &&walls[r][c].right)    return false;
+  if(dc===-1&&walls[nr][nc].right)  return false;
+  return true;
+}
+
+function getReachable(board,walls,sr,sc){
+  const seen=new Set(),result=[];
+  for(const [dr1,dc1] of DIRS){
+    if(!canStep(board,walls,sr,sc,dr1,dc1,sr,sc)) continue;
+    const r1=sr+dr1,c1=sc+dc1;
+    const k=`${r1},${c1}`;
+    if(!seen.has(k)){seen.add(k);result.push({r:r1,c:c1});}
+    for(const [dr2,dc2] of DIRS){
+      if(!canStep(board,walls,r1,c1,dr2,dc2,sr,sc)) continue;
+      const r2=r1+dr2,c2=c1+dc2;
+      const k2=`${r2},${c2}`;
+      if(!seen.has(k2)){seen.add(k2);result.push({r:r2,c:c2});}
+    }
+  }
+  return result;
+}
+
+function getWallOptions(walls,r,c){
+  const opts=[];
+  if(r>0   &&!walls[r-1][c].bottom) opts.push({wr:r-1,wc:c,  wtype:"bottom"});
+  if(r<N-1 &&!walls[r][c].bottom)   opts.push({wr:r,  wc:c,  wtype:"bottom"});
+  if(c>0   &&!walls[r][c-1].right)  opts.push({wr:r,  wc:c-1,wtype:"right"});
+  if(c<N-1 &&!walls[r][c].right)    opts.push({wr:r,  wc:c,  wtype:"right"});
+  return opts;
+}
+
+function analyzeAreas(board,walls){
+  const visited=Array.from({length:N},()=>Array(N).fill(false));
+  const areas=[];
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+    if(visited[r][c]) continue;
+    const cells=[],queue=[[r,c]];
+    visited[r][c]=true;
+    while(queue.length){
+      const [cr,cc]=queue.shift(); cells.push([cr,cc]);
+      for(const [dr,dc] of DIRS){
+        const nr=cr+dr,nc=cc+dc;
+        if(nr<0||nr>=N||nc<0||nc>=N||visited[nr][nc]) continue;
+        let bl=false;
+        if(dr===1 &&walls[cr][cc].bottom)bl=true;
+        if(dr===-1&&walls[nr][nc].bottom)bl=true;
+        if(dc===1 &&walls[cr][cc].right) bl=true;
+        if(dc===-1&&walls[nr][nc].right) bl=true;
+        if(!bl){visited[nr][nc]=true;queue.push([nr,nc]);}
+      }
+    }
+    let h1=false,h2=false;
+    for(const [rr,cc] of cells){if(board[rr][cc]===P1)h1=true;if(board[rr][cc]===P2)h2=true;}
+    let owner=null;
+    if(h1&&!h2)owner=P1; if(h2&&!h1)owner=P2;
+    areas.push({cells,owner,size:cells.length});
+  }
+  return areas;
+}
+
+function calcScores(areas){
+  let p1=0,p2=0; const cellOwner={};
+  for(const {cells,owner} of areas) for(const [r,c] of cells){
+    cellOwner[`${r},${c}`]=owner;
+    if(owner===P1)p1++; else if(owner===P2)p2++;
+  }
+  return {p1,p2,cellOwner};
+}
+
+function isAreaLocked(area,board,walls){
+  for(const [r,c] of area.cells){
+    if(board[r][c]===null) continue;
+    if(getReachable(board,walls,r,c).length>0) return false;
+  }
+  return true;
+}
+
+function resolveLockedAreas(areas,board,walls){
+  let changed=false;
+  const newAreas=areas.map(area=>{
+    if(area.owner!==null) return area;
+    if(!isAreaLocked(area,board,walls)) return area;
+    let c1=0,c2=0;
+    for(const [r,c] of area.cells){if(board[r][c]===P1)c1++;else if(board[r][c]===P2)c2++;}
+    let owner=null;
+    if(c1>c2)owner=P1; else if(c2>c1)owner=P2;
+    changed=true; return {...area,owner};
+  });
+  return {areas:newAreas,changed};
+}
+
+function isEndedAfterResolve(areas,board,walls){
+  for(const area of areas){
+    if(area.owner!==null) continue;
+    if(!isAreaLocked(area,board,walls)) return false;
+  }
+  return true;
+}
+
+function hasNoMoves(board,walls,player){
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++)
+    if(board[r][c]===player&&getReachable(board,walls,r,c).length>0) return false;
+  return true;
+}
+
+function calcScoresDeadlock(areas,board){
+  let p1=0,p2=0; const cellOwner={};
+  for(const {cells,owner:orig} of areas){
+    let owner=orig;
+    if(owner===null){
+      let c1=0,c2=0;
+      for(const [r,c] of cells){if(board[r][c]===P1)c1++;else if(board[r][c]===P2)c2++;}
+      if(c1>c2)owner=P1; else if(c2>c1)owner=P2;
+    }
+    for(const [r,c] of cells){
+      cellOwner[`${r},${c}`]=owner;
+      if(owner===P1)p1++; else if(owner===P2)p2++;
+    }
+  }
+  return {p1,p2,cellOwner};
+}
+
+// ═══════════════════════════════════════════
+//  AI エンジン
+// ═══════════════════════════════════════════
+function getAllMoves(board,walls,player){
+  const moves=[];
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+    if(board[r][c]!==player) continue;
+    const dests=getReachable(board,walls,r,c);
+    for(const {r:tr,c:tc} of dests){
+      const nb=cloneB(board);
+      if(!(tr===r&&tc===c)){nb[tr][tc]=nb[r][c];nb[r][c]=null;}
+      const wopts=getWallOptions(walls,tr,tc);
+      if(wopts.length===0) moves.push({pieceR:r,pieceC:c,toR:tr,toC:tc,wallOpt:null});
+      else for(const wo of wopts) moves.push({pieceR:r,pieceC:c,toR:tr,toC:tc,wallOpt:wo});
+    }
+  }
+  return moves;
+}
+
+function applyMove(board,walls,move){
+  const nb=cloneB(board),nw=cloneW(walls);
+  const {pieceR,pieceC,toR,toC,wallOpt}=move;
+  if(!(toR===pieceR&&toC===pieceC)){nb[toR][toC]=nb[pieceR][pieceC];nb[pieceR][pieceC]=null;}
+  if(wallOpt) nw[wallOpt.wr][wallOpt.wc][wallOpt.wtype]=true;
+  return {nb,nw};
+}
+
+function evaluate(board,walls,player){
+  const opp=player===P1?P2:P1;
+  const areas=analyzeAreas(board,walls);
+  const {areas:resolved}=resolveLockedAreas(areas,board,walls);
+  let myScore=0,oppScore=0,myMob=0,oppMob=0;
+  for(const {cells,owner} of resolved){
+    if(owner===player)myScore+=cells.length; else if(owner===opp)oppScore+=cells.length;
+  }
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+    if(board[r][c]===player)myMob+=getReachable(board,walls,r,c).length;
+    if(board[r][c]===opp)  oppMob+=getReachable(board,walls,r,c).length;
+  }
+  return (myScore-oppScore)*10+(myMob-oppMob)*0.5;
+}
+
+function evaluatePro(board,walls,player,move){
+  const opp=player===P1?P2:P1;
+  const {nb,nw}=applyMove(board,walls,move);
+  const areas=analyzeAreas(nb,nw);
+  const {areas:resolved}=resolveLockedAreas(areas,nb,nw);
+  let myScore=0,oppScore=0,myMob=0,oppMob=0,myMax=0,oppMax=0;
+  for(const {cells,owner,size} of resolved){
+    if(owner===player){myScore+=size;myMax=Math.max(myMax,size);}
+    else if(owner===opp){oppScore+=size;oppMax=Math.max(oppMax,size);}
+  }
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+    if(nb[r][c]===player)myMob+=getReachable(nb,nw,r,c).length;
+    if(nb[r][c]===opp)  oppMob+=getReachable(nb,nw,r,c).length;
+  }
+  let wallBonus=0;
+  if(move.wallOpt){
+    const {wr,wc,wtype}=move.wallOpt;
+    const adj=wtype==="right"?[[wr,wc],[wr,wc+1]]:[[wr,wc],[wr+1,wc]];
+    for(const [ar,ac] of adj)
+      for(const {cells,owner} of resolved)
+        if(owner===opp&&cells.some(([r,c])=>r===ar&&c===ac)) wallBonus+=3;
+  }
+  return (myScore-oppScore)*12+(myMob-oppMob)*1.5+wallBonus+myMax*0.5-oppMax*0.5;
+}
+
+function aiSetupMove(board,player,diff){
+  const opp=player===P1?P2:P1;
+  const empty=[];
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++) if(board[r][c]===null) empty.push({r,c});
+  if(!empty.length) return null;
+  if(diff==="beginner") return empty[Math.floor(Math.random()*empty.length)];
+  let best=null,bestScore=-Infinity;
+  for(const {r,c} of empty){
+    const cd=Math.abs(r-3)+Math.abs(c-3);
+    let od=0,md=0;
+    for(let rr=0;rr<N;rr++) for(let cc=0;cc<N;cc++){
+      if(board[rr][cc]===opp)    od+=Math.abs(r-rr)+Math.abs(c-cc);
+      if(board[rr][cc]===player) md+=Math.abs(r-rr)+Math.abs(c-cc);
+    }
+    const score=-cd*2+od*(diff==="pro"?1.5:1)+md*0.5;
+    if(score>bestScore){bestScore=score;best={r,c};}
+  }
+  return best;
+}
+
+function getAIMove(board,walls,player,diff){
+  const moves=getAllMoves(board,walls,player);
+  if(!moves.length) return null;
+  if(diff==="beginner") return moves[Math.floor(Math.random()*moves.length)];
+  let best=null,bestScore=-Infinity;
+  for(const move of moves){
+    const score=diff==="advanced"
+      ? evaluate(applyMove(board,walls,move).nb, applyMove(board,walls,move).nw, player)
+      : evaluatePro(board,walls,player,move);
+    if(score>bestScore){bestScore=score;best=move;}
+  }
+  return best;
+}
+
+// ═══════════════════════════════════════════
+//  ゲーム状態
+// ═══════════════════════════════════════════
+let board,walls,phase,setupIdx,curPlayer;
+let selPiece,reachable,movedTo,wallOpts,wallHover,hlWall,pendingMove;
+let scores,cellOwner,gameResult,snap,skipCount;
+let history,reviewIdx,isReviewing,aiThinking,aiTimer;
+
+function initState(){
+  board=initBoard(); walls=initWalls();
+  phase="setup"; setupIdx=0; curPlayer=P1;
+  selPiece=null; reachable=[]; movedTo=null; wallOpts=[]; wallHover=null; hlWall=null; pendingMove=null;
+  scores={p1:0,p2:0}; cellOwner={}; gameResult=null; snap=null; skipCount=0;
+  history=[]; reviewIdx=0; isReviewing=false; aiThinking=false;
+  if(aiTimer) clearTimeout(aiTimer);
+}
+
+// ═══════════════════════════════════════════
+//  SVG描画
+// ═══════════════════════════════════════════
+const svg=document.getElementById('board-svg');
+function svgEl(tag,attrs){
+  const el=document.createElementNS('http://www.w3.org/2000/svg',tag);
+  for(const [k,v] of Object.entries(attrs)) el.setAttribute(k,v);
+  return el;
+}
+
+function renderBoard(){
+  const dispBoard = isReviewing&&history[reviewIdx] ? history[reviewIdx].board : board;
+  const dispWalls = isReviewing&&history[reviewIdx] ? history[reviewIdx].walls : walls;
+  const dispOwner = isReviewing&&history[reviewIdx] ? history[reviewIdx].cellOwner : cellOwner;
+  const revMove   = isReviewing&&history[reviewIdx] ? history[reviewIdx].move : null;
+  const revWall   = isReviewing&&history[reviewIdx] ? history[reviewIdx].wall : null;
+  const dispAreas = (!isReviewing&&phase==="ended") ? gameResult?.areas : null;
+
+  while(svg.firstChild) svg.removeChild(svg.firstChild);
+
+  // 領地
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+    const ow=dispOwner[`${r},${c}`];
+    if(ow) svg.appendChild(svgEl('rect',{x:c*CS,y:r*CS,width:CS,height:CS,
+      fill:ow===P1?COL.p1area:COL.p2area}));
+  }
+
+  // 感想戦移動元ハイライト
+  if(revMove?.from&&!(revMove.from.r===revMove.to.r&&revMove.from.c===revMove.to.c)){
+    svg.appendChild(svgEl('rect',{x:revMove.from.c*CS+1,y:revMove.from.r*CS+1,
+      width:CS-2,height:CS-2,fill:"rgba(255,220,50,0.15)",rx:2}));
+  }
+
+  // セル
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+    const isSel=!isReviewing&&selPiece?.r===r&&selPiece?.c===c;
+    const isMT=!isReviewing&&movedTo?.r===r&&movedTo?.c===c;
+    const isTo=revMove?.to?.r===r&&revMove?.to?.c===c;
+    let fill=COL.cell;
+    if(isSel)fill="#1d3154"; else if(isMT)fill="#182d48"; else if(isTo)fill="rgba(255,220,50,0.12)";
+    const rect=svgEl('rect',{x:c*CS+1,y:r*CS+1,width:CS-2,height:CS-2,fill,rx:2});
+    if(!isReviewing&&phase!=="ended"&&isMyTurn()&&!aiThinking) rect.style.cursor="pointer";
+    rect.addEventListener('click',()=>handleCellClick(r,c));
+    svg.appendChild(rect);
+  }
+
+  // 移動候補マーカー
+  if(!isReviewing) for(const {r,c} of reachable){
+    if(dispBoard[r][c]!==null) continue;
+    const circ=svgEl('circle',{cx:c*CS+CS/2,cy:r*CS+CS/2,r:13,
+      fill:COL.validFill,stroke:COL.validStroke,'stroke-width':1.5});
+    circ.style.cursor="pointer";
+    circ.addEventListener('click',()=>handleCellClick(r,c));
+    svg.appendChild(circ);
+  }
+
+  // グリッド
+  for(let i=0;i<=N;i++){
+    svg.appendChild(svgEl('line',{x1:i*CS,y1:0,x2:i*CS,y2:N*CS,stroke:COL.border,'stroke-width':1}));
+    svg.appendChild(svgEl('line',{x1:0,y1:i*CS,x2:N*CS,y2:i*CS,stroke:COL.border,'stroke-width':1}));
+  }
+
+  // 既存の壁
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+    if(dispWalls[r][c].right&&c<N-1){
+      const hl=!isReviewing&&hlWall?.wr===r&&hlWall?.wc===c&&hlWall?.wtype==="right";
+      const rv=revWall?.wr===r&&revWall?.wc===c&&revWall?.wtype==="right";
+      const el=svgEl('rect',{x:(c+1)*CS-WT/2,y:r*CS+2,width:WT,height:CS-4,
+        fill:rv?"#ffe066":COL.wall,rx:3});
+      el.style.filter=`drop-shadow(0 0 ${(hl||rv)?12:3}px ${COL.wallGlow})`;
+      svg.appendChild(el);
+    }
+    if(dispWalls[r][c].bottom&&r<N-1){
+      const hl=!isReviewing&&hlWall?.wr===r&&hlWall?.wc===c&&hlWall?.wtype==="bottom";
+      const rv=revWall?.wr===r&&revWall?.wc===c&&revWall?.wtype==="bottom";
+      const el=svgEl('rect',{x:c*CS+2,y:(r+1)*CS-WT/2,width:CS-4,height:WT,
+        fill:rv?"#ffe066":COL.wall,rx:3});
+      el.style.filter=`drop-shadow(0 0 ${(hl||rv)?12:3}px ${COL.wallGlow})`;
+      svg.appendChild(el);
+    }
+  }
+
+  // 壁設置オプション
+  // mouseenter/mouseleaveでrenderBoard()を呼ばず直接色変更することで
+  // SVG再描画によるクリックイベント消失バグを防ぐ
+  if(!isReviewing) for(const opt of wallOpts){
+    const x=opt.wtype==="right"?(opt.wc+1)*CS:opt.wc*CS+CS/2;
+    const y=opt.wtype==="right"?opt.wr*CS+CS/2:(opt.wr+1)*CS;
+    const vert=opt.wtype==="right";
+    const g=document.createElementNS('http://www.w3.org/2000/svg','g');
+    g.style.cursor="pointer";
+    const bar=vert
+      ? svgEl('rect',{x:x-WT/2,y:y-CS/2+2,width:WT,height:CS-4,fill:"#f5c51870",rx:3})
+      : svgEl('rect',{x:x-CS/2+2,y:y-WT/2,width:CS-4,height:WT,fill:"#f5c51870",rx:3});
+    bar.style.transition="fill 0.15s";
+    const hit=vert
+      ? svgEl('rect',{x:x-16,y:y-CS/2,width:32,height:CS,fill:"transparent"})
+      : svgEl('rect',{x:x-CS/2,y:y-16,width:CS,height:32,fill:"transparent"});
+    g.appendChild(bar); g.appendChild(hit);
+    // ホバー時は要素の色だけ直接変更（再描画しない）
+    g.addEventListener('mouseenter',()=>{ bar.setAttribute('fill', COL.wall); });
+    g.addEventListener('mouseleave',()=>{ bar.setAttribute('fill', '#f5c51870'); });
+    g.addEventListener('click',()=>handleWallClick(opt));
+    svg.appendChild(g);
+  }
+
+  // コマ
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+    const p=dispBoard[r][c]; if(!p) continue;
+    const isSel=!isReviewing&&selPiece?.r===r&&selPiece?.c===c;
+    const col=p===P1?COL.p1:COL.p2, glow=p===P1?COL.p1glow:COL.p2glow;
+    const cx=c*CS+CS/2, cy=r*CS+CS/2;
+    const g=document.createElementNS('http://www.w3.org/2000/svg','g');
+    if(!isReviewing&&phase!=="ended"&&isMyTurn()&&!aiThinking) g.style.cursor="pointer";
+    if(isSel){
+      const ring=svgEl('circle',{cx,cy,r:PR+7,fill:"none",stroke:col,'stroke-width':2,'stroke-dasharray':"5 3",opacity:0.7});
+      g.appendChild(ring);
+    }
+    const circ=svgEl('circle',{cx,cy,r:PR,fill:col});
+    circ.style.filter=`drop-shadow(0 0 ${isSel?10:4}px ${glow})`;
+    g.appendChild(circ);
+    g.appendChild(svgEl('circle',{cx:cx-5,cy:cy-5,r:5,fill:"rgba(255,255,255,0.22)"}));
+    g.addEventListener('click',()=>handleCellClick(r,c));
+    svg.appendChild(g);
+  }
+
+  // その場留まりマーカー
+  if(!isReviewing&&selPiece&&reachable.some(m=>m.r===selPiece.r&&m.c===selPiece.c)){
+    const cx=selPiece.c*CS+CS/2, cy=selPiece.r*CS+CS/2;
+    const g=document.createElementNS('http://www.w3.org/2000/svg','g');
+    g.style.cursor="pointer";
+    const ring=svgEl('circle',{cx,cy,r:PR+10,fill:"rgba(245,197,24,0.12)",stroke:COL.validStroke,'stroke-width':2.5,opacity:0.85});
+    const lbl=svgEl('text',{x:cx,y:cy+PR+22,'text-anchor':"middle",'font-size':9,fill:COL.accent});
+    lbl.textContent="留まる"; lbl.style.pointerEvents="none";
+    g.appendChild(ring); g.appendChild(lbl);
+    g.addEventListener('click',()=>handleCellClick(selPiece.r,selPiece.c));
+    svg.appendChild(g);
+  }
+
+  // 感想戦矢印
+  if(revMove?.from&&!(revMove.from.r===revMove.to.r&&revMove.from.c===revMove.to.c)){
+    const fx=revMove.from.c*CS+CS/2, fy=revMove.from.r*CS+CS/2;
+    const tx=revMove.to.c*CS+CS/2,   ty=revMove.to.r*CS+CS/2;
+    const dx=tx-fx,dy=ty-fy,len=Math.sqrt(dx*dx+dy*dy);
+    const ux=dx/len,uy=dy/len;
+    const ox=fx+ux*PR,oy=fy+uy*PR, ex=tx-ux*PR,ey=ty-uy*PR;
+    const g=document.createElementNS('http://www.w3.org/2000/svg','g');
+    g.style.pointerEvents="none";
+    const line=svgEl('line',{x1:ox,y1:oy,x2:ex,y2:ey,stroke:"#ffe066",'stroke-width':2.5,'stroke-dasharray':"6 3",opacity:0.7});
+    const arr=svgEl('polygon',{points:`${ex},${ey} ${ex-ux*10+uy*6},${ey-uy*10-ux*6} ${ex-ux*10-uy*6},${ey-uy*10+ux*6}`,fill:"#ffe066",opacity:0.9});
+    g.appendChild(line); g.appendChild(arr);
+    svg.appendChild(g);
+  }
+
+  // 終了後エリアラベル
+  if(dispAreas) for(const area of dispAreas){
+    if(!area.owner||area.size<2) continue;
+    const [lr,lc]=area.cells[Math.floor(area.cells.length/2)];
+    const t=svgEl('text',{x:lc*CS+CS/2,y:lr*CS+CS/2+5,'text-anchor':"middle",'font-size':11,'font-weight':700,
+      fill:area.owner===P1?"#ffb0b8":"#a0eeff"});
+    t.textContent=area.size; t.style.pointerEvents="none";
+    t.style.filter="drop-shadow(0 0 3px #000)";
+    svg.appendChild(t);
+  }
+}
+
+// ═══════════════════════════════════════════
+//  UI更新
+// ═══════════════════════════════════════════
+function isMyTurn(){
+  return gameMode==="pvp"||(gameMode==="pvc"&&curPlayer!==aiPlayer);
+}
+
+function updateUI(){
+  const dispScores=isReviewing&&history[reviewIdx]?history[reviewIdx].scores:scores;
+  const isAI=gameMode==="pvc";
+
+  // スコアカード
+  document.getElementById('score-p1-val').textContent=dispScores.p1;
+  document.getElementById('score-p2-val').textContent=dispScores.p2;
+  document.getElementById('score-p1-label').textContent="🔴 P1"+(isAI&&aiPlayer===P1?" 🤖":"");
+  document.getElementById('score-p2-label').textContent="🔵 P2"+(isAI&&aiPlayer===P2?" 🤖":"");
+  const sc1=document.getElementById('score-p1'), sc2=document.getElementById('score-p2');
+  sc1.className="score-card"+((!isReviewing&&(phase==="setup"?SETUP_ORDER[setupIdx]===P1:curPlayer===P1))?" active":"");
+  sc1.style.borderColor=(!isReviewing&&(phase==="setup"?SETUP_ORDER[setupIdx]===P1:curPlayer===P1))?"var(--p1)":"var(--border)";
+  document.getElementById('score-p1').querySelector('.pscore').style.color=
+    (!isReviewing&&curPlayer===P1)?"var(--p1)":"var(--muted)";
+  sc2.style.borderColor=(!isReviewing&&(phase==="setup"?SETUP_ORDER[setupIdx]===P2:curPlayer===P2))?"var(--p2)":"var(--border)";
+  document.getElementById('score-p2').querySelector('.pscore').style.color=
+    (!isReviewing&&curPlayer===P2)?"var(--p2)":"var(--muted)";
+
+  // メッセージ
+  const msgBox=document.getElementById('msg-box');
+  let msg="";
+  if(aiThinking){
+    msg="🤖 AIが考えています…"; msgBox.classList.add('thinking');
+  } else {
+    msgBox.classList.remove('thinking');
+    const pn=curPlayer===P1?"🔴 P1":"🔵 P2";
+    const isAITurn=isAI&&curPlayer===aiPlayer;
+    if(phase==="setup"){
+      const sp=SETUP_ORDER[setupIdx]===P1?"🔴 P1":"🔵 P2";
+      msg=isAI&&SETUP_ORDER[setupIdx]===aiPlayer?`🤖 AIがコマを配置中…`:`${sp} — コマを配置してください (${setupIdx+1}/4)`;
+    } else if(phase==="selectPiece"){
+      if(isAITurn) msg="🤖 AIが思考中…";
+      else if(hasNoMoves(board,walls,curPlayer)) msg=`${pn} — 動けるコマがありません（スキップ）`;
+      else msg=`${pn} のターン — 動かすコマを選択`;
+    } else if(phase==="selectDest") msg=`${pn} — 移動先を選択（1〜2マス・L字・その場留まり可）`;
+    else if(phase==="selectWall") msg=`${pn} — 移動先の周りに壁を設置`;
+    else if(phase==="ended"){
+      if(!gameResult) msg="";
+      else if(gameResult.p1>gameResult.p2) msg="🔴 P1 の勝利！";
+      else if(gameResult.p2>gameResult.p1) msg="🔵 P2 の勝利！";
+      else if(gameResult.p1MaxArea>gameResult.p2MaxArea) msg="🔴 P1 の勝利！（最大エリア）";
+      else if(gameResult.p2MaxArea>gameResult.p1MaxArea) msg="🔵 P2 の勝利！（最大エリア）";
+      else msg="引き分け！";
+    }
+  }
+  msgBox.textContent=msg;
+
+  // undo
+  const canUndo=snap!==null&&isMyTurn()&&!aiThinking&&
+    (phase==="selectPiece"||phase==="selectDest"||phase==="selectWall");
+  document.getElementById('undo-btn').disabled=!canUndo;
+
+  // 壁ヒント
+  document.getElementById('wall-hint').classList.toggle('hidden',
+    !(phase==="selectWall"&&isMyTurn()&&!isReviewing));
+
+  // ボードスタイル
+  const bw=document.getElementById('board-wrap');
+  bw.classList.toggle('thinking',aiThinking);
+  bw.classList.toggle('review',isReviewing);
+  bw.style.borderColor=isReviewing?"rgba(245,197,24,0.4)":aiThinking?"rgba(245,197,24,0.2)":"var(--border)";
+
+  // バナー
+  document.getElementById('review-banner').classList.toggle('hidden',!isReviewing);
+  document.getElementById('result-banner').classList.toggle('hidden',
+    !(phase==="ended"&&gameResult&&!isReviewing));
+  document.getElementById('slider-row').classList.toggle('hidden',!isReviewing);
+
+  if(isReviewing){
+    document.getElementById('nav-first').disabled=reviewIdx===0;
+    document.getElementById('nav-prev').disabled=reviewIdx===0;
+    document.getElementById('nav-next').disabled=reviewIdx>=history.length-1;
+    document.getElementById('nav-last').disabled=reviewIdx>=history.length-1;
+    document.getElementById('review-count').textContent=`${reviewIdx}/${history.length-1}`;
+    const slider=document.getElementById('review-slider');
+    slider.max=history.length-1; slider.value=reviewIdx;
+    // ターンラベル
+    const rd=history[reviewIdx];
+    let lbl="";
+    if(reviewIdx===0) lbl="セットアップ完了";
+    else if(rd){
+      const p=rd.player===P1?"🔴 P1":"🔵 P2";
+      const m=rd.move;
+      const ft=m?(m.from.r===m.to.r&&m.from.c===m.to.c?"その場留まり"
+        :`(${String.fromCharCode(65+m.from.c)}${m.from.r+1}→${String.fromCharCode(65+m.to.c)}${m.to.r+1})`):"";
+      const ws=rd.wall?` 壁:${String.fromCharCode(65+rd.wall.wc)}${rd.wall.wr+1} ${rd.wall.wtype==="right"?"右":"下"}`:"";
+      lbl=`第${reviewIdx}手 ${p} ${ft}${ws}`;
+    }
+    document.getElementById('review-turn-label').textContent=lbl;
+    document.getElementById('game-screen').style.paddingTop="72px";
+  } else {
+    document.getElementById('game-screen').style.paddingTop=
+      (phase==="ended"&&gameResult)?"72px":"0";
+  }
+
+  // 盤面確認バナー
+  if(phase==="ended"&&gameResult&&!isReviewing){
+    const icon=gameResult.p1>gameResult.p2?"🔴":gameResult.p2>gameResult.p1?"🔵":"🤝";
+    document.getElementById('banner-icon').textContent=icon;
+    document.getElementById('banner-winner').textContent=
+      gameResult.p1>gameResult.p2?"P1 の勝利！":gameResult.p2>gameResult.p1?"P2 の勝利！":"引き分け！";
+    document.getElementById('banner-score').innerHTML=
+      `<span style="color:var(--p1)">P1: ${gameResult.p1}マス</span>　<span style="color:var(--p2)">P2: ${gameResult.p2}マス</span>`;
+  }
+
+  renderBoard();
+}
+
+// ═══════════════════════════════════════════
+//  ゲーム処理
+// ═══════════════════════════════════════════
+function pushHistory(brd,wls,co,sc,player,move,wall,label){
+  history.push({
+    board:cloneB(brd),walls:cloneW(wls),cellOwner:{...co},
+    scores:{...sc},player,
+    move:move?{from:{...move.from},to:{...move.to}}:null,
+    wall:wall?{...wall}:null,label
+  });
+}
+
+function saveSnap(brd,wls,player,sc,co){
+  snap={board:cloneB(brd),walls:cloneW(wls),curPlayer:player,scores:{...sc},cellOwner:{...co}};
+}
+
+function finishTurn(brd,wls,player,move,wall){
+  const rawAreas=analyzeAreas(brd,wls);
+  const {areas,changed:anyLocked}=resolveLockedAreas(rawAreas,brd,wls);
+  const {p1,p2,cellOwner:co}=calcScores(areas);
+  scores={p1,p2}; cellOwner=co;
+
+  pushHistory(brd,wls,co,{p1,p2},player,move,wall,(player===P1?"P1":"P2")+" のターン");
+
+  if(isEndedAfterResolve(areas,brd,wls)){
+    const p1MaxArea=Math.max(0,...areas.filter(a=>a.owner===P1).map(a=>a.size));
+    const p2MaxArea=Math.max(0,...areas.filter(a=>a.owner===P2).map(a=>a.size));
+    gameResult={p1,p2,p1MaxArea,p2MaxArea,areas,cellOwner:co,deadlock:anyLocked};
+    phase="ended"; snap=null; skipCount=0;
+    updateUI(); showModal();
+  } else {
+    const next=player===P1?P2:P1;
+    const nextNoMove=hasNoMoves(brd,wls,next);
+    const curNoMove=hasNoMoves(brd,wls,player);
+    if(nextNoMove){
+      const newSkip=curNoMove?skipCount+2:skipCount+1;
+      if(newSkip>=2){
+        const {p1:dp1,p2:dp2,cellOwner:dco}=calcScoresDeadlock(areas,brd);
+        const p1MaxArea=Math.max(0,...areas.filter(a=>a.owner===P1).map(a=>a.size));
+        const p2MaxArea=Math.max(0,...areas.filter(a=>a.owner===P2).map(a=>a.size));
+        scores={p1:dp1,p2:dp2}; cellOwner=dco;
+        gameResult={p1:dp1,p2:dp2,p1MaxArea,p2MaxArea,areas,cellOwner:dco,deadlock:true};
+        phase="ended"; snap=null; skipCount=0;
+        pushHistory(brd,wls,dco,{p1:dp1,p2:dp2},next,null,null,"デッドロック終了");
+        updateUI(); showModal();
+      } else {
+        skipCount=newSkip;
+        pushHistory(brd,wls,co,{p1,p2},next,null,null,(next===P1?"P1":"P2")+" スキップ");
+        curPlayer=player; phase="selectPiece";
+        saveSnap(brd,wls,player,{p1,p2},co);
+        updateUI(); triggerAI();
+      }
+    } else {
+      skipCount=0; curPlayer=next; phase="selectPiece";
+      saveSnap(brd,wls,next,{p1,p2},co);
+      updateUI(); triggerAI();
+    }
+  }
+}
+
+function handleCellClick(r,c){
+  if(isReviewing||aiThinking||!isMyTurn()) return;
+  if(phase==="setup"){
+    if(SETUP_ORDER[setupIdx]!==curPlayer) return;
+    if(board[r][c]!==null) return;
+    const nb=cloneB(board); nb[r][c]=curPlayer; board=nb;
+    const ni=setupIdx+1;
+    if(ni>=4){
+      const areas=analyzeAreas(board,walls);
+      const {p1,p2,cellOwner:co}=calcScores(areas);
+      scores={p1,p2}; cellOwner=co;
+      pushHistory(board,walls,co,{p1,p2},P1,null,null,"セットアップ完了");
+      phase="selectPiece"; curPlayer=P1;
+      saveSnap(board,walls,P1,{p1,p2},co);
+      updateUI(); triggerAI();
+    } else { setupIdx=ni; curPlayer=SETUP_ORDER[ni]; updateUI(); triggerAI(); }
+    return;
+  }
+  if(phase==="selectPiece"){
+    if(board[r][c]!==curPlayer) return;
+    selPiece={r,c}; reachable=getReachable(board,walls,r,c);
+    phase="selectDest"; updateUI(); return;
+  }
+  if(phase==="selectDest"){
+    const isStay=selPiece&&r===selPiece.r&&c===selPiece.c;
+    if(isStay){if(!reachable.some(m=>m.r===r&&m.c===c)) return;}
+    else if(board[r][c]===curPlayer){selPiece={r,c};reachable=getReachable(board,walls,r,c);updateUI();return;}
+    else if(!reachable.some(m=>m.r===r&&m.c===c)) return;
+    const nb=cloneB(board);
+    const moveInfo={from:{r:selPiece.r,c:selPiece.c},to:{r,c}};
+    if(!(r===selPiece.r&&c===selPiece.c)){nb[r][c]=nb[selPiece.r][selPiece.c];nb[selPiece.r][selPiece.c]=null;}
+    board=nb; movedTo={r,c}; selPiece=null; reachable=[];
+    const opts=getWallOptions(walls,r,c);
+    if(!opts.length){finishTurn(board,walls,curPlayer,moveInfo,null);}
+    else{pendingMove=moveInfo;wallOpts=opts;phase="selectWall";updateUI();}
+  }
+}
+
+function handleWallClick(opt){
+  if(phase!=="selectWall"||!isMyTurn()||aiThinking) return;
+  const nw=cloneW(walls); nw[opt.wr][opt.wc][opt.wtype]=true;
+  walls=nw; hlWall={wr:opt.wr,wc:opt.wc,wtype:opt.wtype};
+  wallOpts=[]; movedTo=null;
+  finishTurn(board,walls,curPlayer,pendingMove,{wr:opt.wr,wc:opt.wc,wtype:opt.wtype});
+  pendingMove=null;
+}
+
+function handleUndo(){
+  if(!snap) return;
+  board=snap.board; walls=snap.walls; curPlayer=snap.curPlayer;
+  scores=snap.scores; cellOwner=snap.cellOwner;
+  selPiece=null;reachable=[];movedTo=null;wallOpts=[];wallHover=null;hlWall=null;
+  phase="selectPiece"; snap=null; skipCount=0;
+  if(history.length>0) history.pop();
+  updateUI();
+}
+
+// ═══════════════════════════════════════════
+//  AI処理
+// ═══════════════════════════════════════════
+function triggerAI(){
+  if(gameMode!=="pvc"||phase==="ended") return;
+  // セットアップ
+  if(phase==="setup"&&SETUP_ORDER[setupIdx]===aiPlayer){
+    aiThinking=true; updateUI();
+    aiTimer=setTimeout(()=>{
+      const pos=aiSetupMove(board,aiPlayer,gameDiff);
+      if(!pos){aiThinking=false;updateUI();return;}
+      const nb=cloneB(board); nb[pos.r][pos.c]=aiPlayer; board=nb;
+      const ni=setupIdx+1;
+      if(ni>=4){
+        const areas=analyzeAreas(board,walls);
+        const {p1,p2,cellOwner:co}=calcScores(areas);
+        scores={p1,p2}; cellOwner=co;
+        pushHistory(board,walls,co,{p1,p2},P1,null,null,"セットアップ完了");
+        phase="selectPiece"; curPlayer=P1;
+        saveSnap(board,walls,P1,{p1,p2},co);
+      } else { setupIdx=ni; curPlayer=SETUP_ORDER[ni]; }
+      aiThinking=false; updateUI(); triggerAI();
+    },500);
+    return;
+  }
+  // 通常ターン
+  if(phase==="selectPiece"&&curPlayer===aiPlayer){
+    aiThinking=true; updateUI();
+    const delay=gameDiff==="beginner"?600:gameDiff==="advanced"?900:1200;
+    aiTimer=setTimeout(()=>{
+      const move=getAIMove(board,walls,aiPlayer,gameDiff);
+      if(!move){aiThinking=false;updateUI();return;}
+      const {pieceR,pieceC,toR,toC,wallOpt}=move;
+      const nb=cloneB(board);
+      const moveInfo={from:{r:pieceR,c:pieceC},to:{r:toR,c:toC}};
+      if(!(toR===pieceR&&toC===pieceC)){nb[toR][toC]=nb[pieceR][pieceC];nb[pieceR][pieceC]=null;}
+      board=nb; movedTo={r:toR,c:toC};
+      const nw=cloneW(walls);
+      if(wallOpt){nw[wallOpt.wr][wallOpt.wc][wallOpt.wtype]=true;walls=nw;hlWall={...wallOpt};}
+      else walls=nw;
+      aiThinking=false;
+      finishTurn(board,walls,aiPlayer,moveInfo,wallOpt||null);
+    },delay);
+  }
+}
+
+// ═══════════════════════════════════════════
+//  感想戦
+// ═══════════════════════════════════════════
+function startReview(){
+  isReviewing=true; reviewIdx=history.length-1;
+  updateUI();
+}
+function stopReview(){
+  isReviewing=false; updateUI(); showModal();
+}
+function reviewGo(dir){
+  if(dir===0) reviewIdx=0;
+  else if(dir===999) reviewIdx=history.length-1;
+  else reviewIdx=Math.max(0,Math.min(history.length-1,reviewIdx+dir));
+  updateUI();
+}
+function reviewSlide(v){
+  reviewIdx=Number(v); updateUI();
+}
+
+// ═══════════════════════════════════════════
+//  モーダル
+// ═══════════════════════════════════════════
+function showModal(){
+  if(!gameResult) return;
+  const isAI=gameMode==="pvc";
+  document.getElementById('modal-icon').textContent=
+    gameResult.p1>gameResult.p2?"🔴":gameResult.p2>gameResult.p1?"🔵":"🤝";
+  document.getElementById('modal-p1-label').textContent="P1"+(isAI&&aiPlayer===P1?" 🤖":"");
+  document.getElementById('modal-p2-label').textContent="P2"+(isAI&&aiPlayer===P2?" 🤖":"");
+  const total=gameResult.p1+gameResult.p2||1;
+  document.getElementById('modal-bar-p1').style.width=`${(gameResult.p1/total)*100}%`;
+  document.getElementById('modal-bar-p2').style.width=`${(gameResult.p2/total)*100}%`;
+  document.getElementById('modal-score-p1').textContent=gameResult.p1;
+  document.getElementById('modal-score-p2').textContent=gameResult.p2;
+  document.getElementById('modal-winner').textContent=
+    gameResult.p1>gameResult.p2?"🔴 P1 の勝利！"
+    :gameResult.p2>gameResult.p1?"🔵 P2 の勝利！"
+    :gameResult.p1MaxArea>gameResult.p2MaxArea?"🔴 P1 の勝利！（最大エリア）"
+    :gameResult.p2MaxArea>gameResult.p1MaxArea?"🔵 P2 の勝利！（最大エリア）"
+    :"引き分け！";
+  const sub=gameResult.p1===gameResult.p2
+    ?`最大エリア — P1: ${gameResult.p1MaxArea}マス / P2: ${gameResult.p2MaxArea}マス\n`:"";
+  document.getElementById('modal-sub').textContent=
+    sub+(gameResult.deadlock?"⚠️ デッドロックにより終了":`全${history.length-1}手で決着`);
+  document.getElementById('modal-overlay').classList.remove('hidden');
+}
+function hideModal(){
+  document.getElementById('modal-overlay').classList.add('hidden');
+  isReviewing=false; updateUI();
+}
+
+// ═══════════════════════════════════════════
+//  画面遷移
+// ═══════════════════════════════════════════
+function startGame(){
+  aiPlayer=gameMode==="pvc"?(playerSide==="P1"?P2:P1):null;
+  initState();
+  document.getElementById('mode-screen').classList.remove('active');
+  document.getElementById('game-screen').classList.add('active');
+  const isAI=gameMode==="pvc";
+  const diffLabel=gameDiff==="beginner"?"🌱 初心者":gameDiff==="advanced"?"⚔️ 上級者":"🔥 プロ";
+  document.getElementById('game-subtitle').textContent=
+    isAI?`AI対戦 — ${diffLabel} | あなた: ${playerSide==="P1"?"🔴 P1":"🔵 P2"}`:"対人戦";
+  updateUI(); triggerAI();
+}
+
+function resetGame(){
+  if(aiTimer) clearTimeout(aiTimer);
+  document.getElementById('modal-overlay').classList.add('hidden');
+  document.getElementById('game-screen').style.paddingTop="0";
+  initState();
+  updateUI();
+  triggerAI();
+}
+
+function backToMenu(){
+  if(aiTimer) clearTimeout(aiTimer);
+  document.getElementById('modal-overlay').classList.add('hidden');
+  document.getElementById('game-screen').classList.remove('active');
+  document.getElementById('mode-screen').classList.add('active');
+}
+</script>
+</body>
+</html>
